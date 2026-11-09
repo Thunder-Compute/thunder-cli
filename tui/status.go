@@ -120,7 +120,7 @@ func (m statusModel) Init() tea.Cmd {
 func hasTransitionalInstance(instances []api.Instance) bool {
 	for _, inst := range instances {
 		switch inst.Status {
-		case "RUNNING", "STOPPED":
+		case "RUNNING", "STOPPED", "FAILED":
 		default:
 			return true
 		}
@@ -516,7 +516,7 @@ func (m statusModel) formatStatus(status string, width int) string {
 		style = m.styles.restoring
 	case "MIGRATING":
 		style = m.styles.migrating
-	case "DELETING":
+	case "DELETING", "FAILED":
 		style = m.styles.deleting
 	case "PROVISIONING":
 		style = m.styles.provisioning

@@ -21,6 +21,7 @@ const (
 	InstanceStatus_Stopped      InstanceStatus = "STOPPED"
 	InstanceStatus_Pending      InstanceStatus = "PENDING"
 	InstanceStatus_Unknown      InstanceStatus = "UNKNOWN"
+	InstanceStatus_Failed       InstanceStatus = "FAILED"
 	InstanceStatus_Modifying    InstanceStatus = "MODIFYING"
 	InstanceStatus_Snapshotting InstanceStatus = "SNAPPING"
 	InstanceStatus_Building     InstanceStatus = "BUILDING"
