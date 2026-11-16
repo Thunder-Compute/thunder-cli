@@ -576,9 +576,9 @@ func (m modifyModel) View() string {
 	}
 
 	if m.pricing != nil {
-		price := m.computePreviewPrice()
+		estimate := utils.FormatEstimate(m.computePreviewPrice())
 		s.WriteString("\n")
-		s.WriteString(m.styles.Help.Render(fmt.Sprintf("Estimated cost: %s", utils.FormatPrice(price))))
+		s.WriteString(m.styles.Help.Render(fmt.Sprintf("Estimated cost: %s", estimate)))
 	}
 
 	// Help text
@@ -597,7 +597,7 @@ func (m modifyModel) View() string {
 
 // computePreviewPrice calculates the price for the resulting configuration,
 // using current instance values as base and overriding with selections/hovered option.
-func (m modifyModel) computePreviewPrice() float64 {
+func (m modifyModel) computePreviewPrice() (float64, bool) {
 	// Start with current instance values
 	gpuType := strings.ToLower(m.currentInstance.GPUType)
 	numGPUs := 1

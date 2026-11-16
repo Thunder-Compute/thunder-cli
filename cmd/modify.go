@@ -232,11 +232,11 @@ func runModify(cmd *cobra.Command, args []string) error {
 		}
 
 		included := specs.IncludedVCPUs(resultGPU, resultNumGPUs)
-		price := utils.CalculateHourlyPrice(pd, resultGPU, resultNumGPUs, resultVCPUs, resultDisk, included)
+		estimate := utils.FormatEstimate(utils.CalculateHourlyPrice(pd, resultGPU, resultNumGPUs, resultVCPUs, resultDisk, included))
 		if JSONOutput {
-			fmt.Fprintf(os.Stderr, "Estimated cost: %s\n", utils.FormatPrice(price))
+			fmt.Fprintf(os.Stderr, "Estimated cost: %s\n", estimate)
 		} else {
-			fmt.Printf("\nEstimated cost: %s\n", utils.FormatPrice(price))
+			fmt.Printf("\nEstimated cost: %s\n", estimate)
 		}
 	}
 

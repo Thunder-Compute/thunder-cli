@@ -1093,8 +1093,8 @@ func (m createModel) View() string {
 	s.WriteString("\n")
 	switch {
 	case m.pricing != nil && m.specsLoaded:
-		price := m.computePreviewPrice()
-		s.WriteString(m.styles.Help.Render(fmt.Sprintf("Estimated cost: %s", utils.FormatPrice(price))))
+		estimate := utils.FormatEstimate(m.computePreviewPrice())
+		s.WriteString(m.styles.Help.Render(fmt.Sprintf("Estimated cost: %s", estimate)))
 	case m.pricingLoaded && m.specsLoaded:
 		msg := "Estimated cost: unavailable"
 		if m.pricingErr != nil {
@@ -1117,7 +1117,7 @@ func (m createModel) View() string {
 
 // computePreviewPrice calculates the price based on current config state,
 // using the hovered option for the current step to preview pricing.
-func (m createModel) computePreviewPrice() float64 {
+func (m createModel) computePreviewPrice() (float64, bool) {
 	gpuType := m.config.GPUType
 	numGPUs := m.config.NumGPUs
 	vcpus := m.config.VCPUs
