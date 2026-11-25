@@ -42,9 +42,14 @@ tnr connect <id>     # SSH into an instance
 tnr scp <src> <dst>  # Transfer files
 tnr delete <id>      # Delete an instance
 tnr port <id> <port> # Forward a port
+
+tnr sandbox create --cpu 4 --memory 32 --storage 50 [flags]   # Create a sandbox; returns while it starts
+tnr sandbox list                         # List and monitor sandboxes
+tnr sandbox exec <sbx-id> -- <command>   # Run a command; exits with its code
+tnr sandbox stop <sbx-id> --yes          # Stop a sandbox
 ```
 
-Instance IDs are integers. Add `--json` for scripted/non-interactive usage.
+Instance IDs are integers; sandbox IDs start with `sbx-`. Add `--json` for scripted/non-interactive usage.
 
 ## Release Notes
 

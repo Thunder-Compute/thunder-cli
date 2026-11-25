@@ -28,3 +28,13 @@ func wrapArgs(fn cobra.PositionalArgs) cobra.PositionalArgs {
 func usageErr(format string, args ...any) error {
 	return fmt.Errorf("%w: "+format, append([]any{ErrUsage}, args...)...)
 }
+
+// exitCodeError ends tnr with its code after the command has already reported
+// its outcome, such as the exit status of a command run in a sandbox.
+// Execute prints nothing for it and does not report it to Sentry.
+type exitCodeError struct {
+	code int
+}
+
+func (e *exitCodeError) Error() string    { return fmt.Sprintf("exit status %d", e.code) }
+func (e *exitCodeError) UserFacing() bool { return true }

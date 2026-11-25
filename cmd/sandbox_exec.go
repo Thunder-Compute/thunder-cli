@@ -1,0 +1,160 @@
+package cmd
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"io"
+	"net"
+	"os"
+	"os/signal"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+
+	termx "github.com/charmbracelet/x/term"
+	"github.com/spf13/cobra"
+
+	"github.com/Thunder-Compute/thunder-cli/api"
+	"github.com/Thunder-Compute/thunder-cli/internal/clierr"
+	helpmenus "github.com/Thunder-Compute/thunder-cli/tui/help-menus"
+	"github.com/Thunder-Compute/thunder-cli/utils"
+)
+
+// sandboxContainerName is the container a sandbox started from an image runs
+// its workload in.
+const sandboxContainerName = "thunder-sandbox"
+
+var sandboxExecTimeout int
+
+var sandboxExecCmd = &cobra.Command{
+	Use:   "exec <sandbox_id> -- <command> [args...]",
+	Short: "Run a command in a sandbox",
+	// Standard error carries the remote command's output, so keep usage off it.
+	SilenceUsage: true,
+	Args: wrapArgs(func(cmd *cobra.Command, args []string) error {
+		if len(args) < 2 {
+			return fmt.Errorf("requires a sandbox ID and a command, as in: tnr sandbox exec <sandbox_id> -- <command>")
+		}
+		if dash := cmd.ArgsLenAtDash(); dash != -1 && dash != 1 {
+			return fmt.Errorf("put '--' between the sandbox ID and the command")
+		}
+		return nil
+	}),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		return runSandboxExec(args[0], args[1:])
+	},
+}
+
+func init() {
+	sandboxExecCmd.SetHelpFunc(wrapHelp(helpmenus.RenderSandboxExecHelp))
+	sandboxCmd.AddCommand(sandboxExecCmd)
+	sandboxExecCmd.Flags().IntVar(&sandboxExecTimeout, "timeout", 0, "Seconds to wait for the command before giving up (0 for no limit)")
+}
+
+func runSandboxExec(id string, command []string) error {
+	if err := validateSandboxID(id); err != nil {
+		return err
+	}
+	if sandboxExecTimeout < 0 {
+		return usageErr("--timeout must not be negative")
+	}
+
+	client, err := getAuthenticatedClient()
+	if err != nil {
+		return err
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if sandboxExecTimeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, time.Duration(sandboxExecTimeout)*time.Second)
+		defer cancel()
+	}
+
+	sandbox, err := client.GetSandbox(ctx, id)
+	if err != nil {
+		return sandboxExecError(ctx, fmt.Errorf("failed to fetch sandbox: %w", err))
+	}
+	if sandbox.Status != api.SandboxStatusReady || sandbox.SSH == nil {
+		return usageErr("sandbox %s is %s; commands can only run in a ready sandbox", id, sandbox.Status)
+	}
+	if sandbox.SSH.ProxyJump != nil {
+		return usageErr("sandbox %s is reached through a jump host, which 'tnr sandbox exec' does not support yet", id)
+	}
+
+	// Certificates are per workspace, so the certificate is for the sandbox's own.
+	issue := func(ctx context.Context, publicKey string) (string, time.Time, error) {
+		resp, err := client.CreateSandboxSSHCertificate(ctx, sandbox.WorkspaceID, publicKey)
+		if err != nil {
+			return "", time.Time{}, fmt.Errorf("failed to get a sandbox SSH certificate: %w", err)
+		}
+		return resp.SSHCertificate, resp.ExpiresAt, nil
+	}
+
+	var stdin io.Reader
+	if !termx.IsTerminal(os.Stdin.Fd()) {
+		stdin = os.Stdin
+	}
+	stdout, stderr := io.Writer(os.Stdout), io.Writer(os.Stderr)
+	var capturedOut, capturedErr bytes.Buffer
+	if JSONOutput {
+		stdout, stderr = &capturedOut, &capturedErr
+	}
+
+	address := net.JoinHostPort(sandbox.SSH.Host, strconv.Itoa(int(sandbox.SSH.Port)))
+	remoteCommand := sandboxRemoteCommand(*sandbox, command)
+	var exitCode int
+	// A cached certificate can be unexpired and still refused, for example one
+	// issued by another environment, so a refusal earns one fresh certificate.
+	for _, renew := range []bool{false, true} {
+		signer, err := utils.SandboxSigner(ctx, sandbox.WorkspaceID, issue, renew)
+		if err != nil {
+			return sandboxExecError(ctx, err)
+		}
+		exitCode, err = utils.RunSandboxCommand(ctx, address, sandbox.SSH.User, signer, remoteCommand, stdin, stdout, stderr)
+		if err == nil {
+			break
+		}
+		if !renew && utils.IsAuthError(err) {
+			continue
+		}
+		return sandboxExecError(ctx, err)
+	}
+
+	if JSONOutput {
+		printJSON(map[string]any{
+			"exit_code": exitCode,
+			"stdout":    capturedOut.String(),
+			"stderr":    capturedErr.String(),
+		})
+	}
+	if exitCode != 0 {
+		return &exitCodeError{code: exitCode}
+	}
+	return nil
+}
+
+// sandboxRemoteCommand quotes command for the sandbox's shell, running it in
+// the sandbox's container when it was started from an image.
+func sandboxRemoteCommand(sandbox api.Sandbox, command []string) string {
+	if sandbox.RunsInContainer() {
+		command = append([]string{"sudo", "--non-interactive", "docker", "exec", "--interactive", sandboxContainerName}, command...)
+	}
+	quoted := make([]string, len(command))
+	for i, arg := range command {
+		quoted[i] = utils.ShellQuote(arg)
+	}
+	return strings.Join(quoted, " ")
+}
+
+// sandboxExecError names the timeout when --timeout ran out; an interruption
+// stays context.Canceled so tnr exits with 130.
+func sandboxExecError(ctx context.Context, err error) error {
+	if ctx.Err() == context.DeadlineExceeded {
+		return clierr.Mark(fmt.Errorf("the command did not finish within %d seconds", sandboxExecTimeout))
+	}
+	return err
+}

@@ -100,6 +100,10 @@ func Execute() int {
 		// request for structured output.
 		JSONOutput = requestedJSON
 		tui.SetNonInteractive(JSONOutput)
+		var exitErr *exitCodeError
+		if errors.As(err, &exitErr) {
+			return exitErr.code
+		}
 		if errors.Is(err, tui.ErrCancelled) {
 			return 0
 		}

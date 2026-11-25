@@ -99,6 +99,12 @@ tnr scp myfile.py 0:/home/ubuntu/
 tnr scp 0:/home/ubuntu/results.txt ./
 
 tnr delete 0        # Delete instance
+
+# Sandboxes (addressed by their sbx- ID)
+tnr sandbox create --cpu 4 --memory 32 --storage 50 --gpu-type A6000   # Create one; returns while it starts
+tnr sandbox list                        # Monitor active sandboxes (--no-wait prints once)
+tnr sandbox exec sbx-0123456789abcdef -- nvidia-smi
+tnr sandbox stop sbx-0123456789abcdef --yes
 ```
 
 `tnr login` opens a browser and returns to a loopback callback on

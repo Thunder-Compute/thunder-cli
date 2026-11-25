@@ -294,6 +294,7 @@ func TestAdditionalCommandsHonorJSONContract(t *testing.T) {
 		{name: "logout", args: []string{"logout", "--json"}, wantExit: 0},
 		{name: "ports help", args: []string{"ports", "--json"}, wantExit: 0},
 		{name: "snapshot help", args: []string{"snapshot", "--json"}, wantExit: 0},
+		{name: "sandbox help", args: []string{"sandbox", "--json"}, wantExit: 0},
 		{name: "self-update is rejected", args: []string{"update", "--json"}, wantExit: 1},
 	}
 
@@ -330,6 +331,11 @@ func TestCommandsRejectUnexpectedPositionalsInJSONMode(t *testing.T) {
 		{name: "snapshot list", args: []string{"snapshot", "list", "unexpected", "--json"}},
 		{name: "snapshot create", args: []string{"snapshot", "create", "unexpected", "--json"}},
 		{name: "snapshot delete", args: []string{"snapshot", "delete", "one", "two", "--json"}},
+		{name: "sandbox", args: []string{"sandbox", "unexpected", "--json"}},
+		{name: "sandbox create", args: []string{"sandbox", "create", "unexpected", "--json"}},
+		{name: "sandbox list", args: []string{"sandbox", "list", "unexpected", "--json"}},
+		{name: "sandbox stop", args: []string{"sandbox", "stop", "one", "two", "--json"}},
+		{name: "sandbox exec", args: []string{"sandbox", "exec", "sbx-0123456789abcdef", "--json"}},
 	}
 
 	for _, test := range tests {
