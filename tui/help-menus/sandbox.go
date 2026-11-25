@@ -136,7 +136,7 @@ func RenderSandboxCreateHelp(cmd *cobra.Command) {
 		},
 		notes: []string{
 			"--cpu, --memory and --storage are required; every other flag is optional, and tnr never prompts",
-			"Resources must fit a configured sandbox spec; a request that does not is refused with the supported specs or range",
+			"Resources must fit a configured sandbox spec; the API refuses a request that does not",
 			"The sandbox is still starting when tnr returns; watch it with 'tnr sandbox list' and run commands once it is ready",
 		},
 	})

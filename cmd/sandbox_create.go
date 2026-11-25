@@ -77,18 +77,6 @@ func runSandboxCreate(cmd *cobra.Command) error {
 	if err != nil {
 		return err
 	}
-	var specs api.SandboxSpecs
-	if err := tui.RunWithBusySpinner("Fetching sandbox specs...", os.Stdout, func() error {
-		var e error
-		specs, e = client.GetSandboxSpecs(context.Background())
-		return e
-	}); err != nil {
-		return fmt.Errorf("failed to fetch sandbox specs: %w", err)
-	}
-
-	if err := validateSandboxSpec(req.Spec, specs); err != nil {
-		return err
-	}
 
 	var started *api.SandboxStartResponse
 	start := func() error {
@@ -115,8 +103,9 @@ func runSandboxCreate(cmd *cobra.Command) error {
 	return nil
 }
 
-// sandboxStartRequestFromFlags builds the start request from the flags and
-// checks what can be checked without the configured specs.
+// sandboxStartRequestFromFlags builds the start request from the flags. It
+// checks only that they are well formed; whether the resources fit a
+// configured sandbox spec is left to the API.
 func sandboxStartRequestFromFlags(cmd *cobra.Command) (api.SandboxStartRequest, error) {
 	var req api.SandboxStartRequest
 
@@ -202,34 +191,4 @@ func sandboxStartRequestFromFlags(cmd *cobra.Command) (api.SandboxStartRequest, 
 		TimingSensitive: sandboxCreateTimingSensitive,
 	}
 	return req, nil
-}
-
-// validateSandboxSpec checks requested against the configured specs, so that
-// a mistake names the supported specs or the allowed range.
-func validateSandboxSpec(requested api.SandboxResourceSpec, specs api.SandboxSpecs) error {
-	if len(specs) == 0 {
-		return usageErr("no sandbox specs are configured")
-	}
-	key := "cpu_x0"
-	if requested.GPUType != "" {
-		key = fmt.Sprintf("%s_x%d", strings.ToLower(requested.GPUType), requested.GPUCount)
-	}
-	configured, ok := specs[key]
-	if !ok {
-		return usageErr("sandbox spec %s is not offered; supported specs: %s", key, strings.Join(sortedSandboxSpecKeys(specs), ", "))
-	}
-	for _, resource := range []struct {
-		flag      string
-		value     uint32
-		supported api.SandboxResourceRange
-	}{
-		{"cpu", requested.CPUCount, configured.CPUs},
-		{"memory", requested.MemoryGiB, configured.MemoryGiB},
-		{"storage", requested.StorageGiB, configured.StorageGiB},
-	} {
-		if resource.value < resource.supported.Min || resource.value > resource.supported.Max {
-			return usageErr("--%s %d is outside the range for %s: %d to %d", resource.flag, resource.value, key, resource.supported.Min, resource.supported.Max)
-		}
-	}
-	return nil
 }

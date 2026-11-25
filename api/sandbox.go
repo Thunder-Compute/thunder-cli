@@ -11,24 +11,6 @@ import (
 
 // The sandbox types below are copied from services/pkg/thundertypes/sandboxes.go.
 
-type SandboxResourceRange struct {
-	Min uint32 `json:"min"`
-	Max uint32 `json:"max"`
-}
-
-// SandboxSpecConfig is one configuration a sandbox can be started with, keyed
-// in SandboxSpecs by GPU type and count (for example cpu_x0 or a6000_x1).
-type SandboxSpecConfig struct {
-	DisplayName string               `json:"displayName"`
-	GPUType     string               `json:"gpuType,omitempty"`
-	GPUCount    uint32               `json:"gpuCount"`
-	CPUs        SandboxResourceRange `json:"cpus"`
-	MemoryGiB   SandboxResourceRange `json:"memoryGiB"`
-	StorageGiB  SandboxResourceRange `json:"storageGiB"`
-}
-
-type SandboxSpecs map[string]SandboxSpecConfig
-
 const (
 	SandboxStatusCreated  = "created"
 	SandboxStatusReady    = "ready"
@@ -180,15 +162,6 @@ type SandboxSSHCertificateResponse struct {
 }
 
 const sandboxListPageSize = 100
-
-// GetSandboxSpecs returns the configurations sandboxes can be started with.
-func (c *Client) GetSandboxSpecs(ctx context.Context) (SandboxSpecs, error) {
-	var specs SandboxSpecs
-	if err := c.doRequest(ctx, http.MethodGet, "/v1/sandbox-specs", nil, &specs); err != nil {
-		return nil, err
-	}
-	return specs, nil
-}
 
 func (c *Client) StartSandbox(ctx context.Context, req SandboxStartRequest) (*SandboxStartResponse, error) {
 	var resp SandboxStartResponse

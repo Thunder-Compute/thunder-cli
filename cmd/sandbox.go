@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"sort"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -68,20 +67,4 @@ func pickActiveSandbox(client *api.Client, title string) (*api.Sandbox, error) {
 		return nil, nil
 	}
 	return tui.RunSandboxPicker(title, sandboxes)
-}
-
-// sortedSandboxSpecKeys lists CPU-only specs first, then GPU specs by key.
-func sortedSandboxSpecKeys(specs api.SandboxSpecs) []string {
-	keys := make([]string, 0, len(specs))
-	for key := range specs {
-		keys = append(keys, key)
-	}
-	sort.Slice(keys, func(i, j int) bool {
-		iCPU, jCPU := specs[keys[i]].GPUCount == 0, specs[keys[j]].GPUCount == 0
-		if iCPU != jCPU {
-			return iCPU
-		}
-		return keys[i] < keys[j]
-	})
-	return keys
 }
