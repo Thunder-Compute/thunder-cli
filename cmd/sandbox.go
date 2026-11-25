@@ -19,7 +19,7 @@ var sandboxCmd = &cobra.Command{
 	Use:     "sandbox",
 	Aliases: []string{"sandboxes", "sbx"},
 	Short:   "Manage Thunder Compute sandboxes",
-	Long:    "Create, list, stop and run commands in Thunder Compute sandboxes.",
+	Long:    "Create, list, wait for, terminate and run commands in Thunder Compute sandboxes.",
 	Args:    wrapArgs(cobra.NoArgs),
 	Run: func(cmd *cobra.Command, args []string) {
 		_ = cmd.Help()
@@ -50,14 +50,31 @@ func optionalIDFlag(cmd *cobra.Command, name, value string) (string, error) {
 	return value, nil
 }
 
-// pickActiveSandbox lists the active sandboxes in the main workspace and asks
+// sandboxWorkspace follows the SDK's precedence: flag, TNR_WORKSPACE, main.
+// Commands addressing a sandbox by ID use its stored workspace instead.
+func sandboxWorkspace(cmd *cobra.Command, client *api.Client) (string, error) {
+	reference, err := cmd.Flags().GetString("workspace")
+	if err != nil {
+		return "", err
+	}
+	reference, err = optionalIDFlag(cmd, "workspace", reference)
+	if err != nil {
+		return "", err
+	}
+	if reference == "" {
+		reference = strings.TrimSpace(os.Getenv("TNR_WORKSPACE"))
+	}
+	return client.ResolveWorkspace(cmd.Context(), reference)
+}
+
+// pickActiveSandbox lists the active sandboxes in workspaceID and asks
 // the user to choose one. It returns nil without an error when there is none
 // to choose.
-func pickActiveSandbox(client *api.Client, title string) (*api.Sandbox, error) {
+func pickActiveSandbox(client *api.Client, workspaceID, title string) (*api.Sandbox, error) {
 	var sandboxes []api.Sandbox
 	if err := tui.RunWithBusySpinner("Fetching sandboxes...", os.Stdout, func() error {
 		var e error
-		sandboxes, e = client.ListSandboxes(context.Background(), "", "active")
+		sandboxes, e = client.ListSandboxes(context.Background(), workspaceID, "active")
 		return e
 	}); err != nil {
 		return nil, fmt.Errorf("failed to fetch sandboxes: %w", err)

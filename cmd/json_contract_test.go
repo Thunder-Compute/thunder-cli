@@ -111,6 +111,7 @@ func runCLI(t *testing.T, extraEnv map[string]string, args ...string) cliResult 
 		"TNR_HOME="+t.TempDir(),
 		"TNR_API_TOKEN=",
 		"TNR_API_URL=",
+		"TNR_WORKSPACE=",
 	)
 	for key, value := range extraEnv {
 		command.Env = append(command.Env, key+"="+value)
@@ -334,8 +335,9 @@ func TestCommandsRejectUnexpectedPositionalsInJSONMode(t *testing.T) {
 		{name: "sandbox", args: []string{"sandbox", "unexpected", "--json"}},
 		{name: "sandbox create", args: []string{"sandbox", "create", "unexpected", "--json"}},
 		{name: "sandbox list", args: []string{"sandbox", "list", "unexpected", "--json"}},
-		{name: "sandbox stop", args: []string{"sandbox", "stop", "one", "two", "--json"}},
+		{name: "sandbox terminate", args: []string{"sandbox", "terminate", "one", "two", "--json"}},
 		{name: "sandbox exec", args: []string{"sandbox", "exec", "sbx-0123456789abcdef", "--json"}},
+		{name: "sandbox wait", args: []string{"sandbox", "wait", "one", "two", "--json"}},
 	}
 
 	for _, test := range tests {

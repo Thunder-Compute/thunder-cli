@@ -14,27 +14,28 @@ import (
 	"github.com/Thunder-Compute/thunder-cli/utils"
 )
 
-var sandboxStopCmd = &cobra.Command{
-	Use:   "stop [sandbox_id]",
-	Short: "Stop a sandbox",
+var sandboxTerminateCmd = &cobra.Command{
+	Use:   "terminate [sandbox_id]",
+	Short: "Terminate a sandbox",
 	Args:  wrapArgs(cobra.MaximumNArgs(1)),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		return runSandboxStop(args)
+		return runSandboxTerminate(cmd, args)
 	},
 }
 
 func init() {
-	sandboxStopCmd.SetHelpFunc(wrapHelp(helpmenus.RenderSandboxStopHelp))
-	sandboxCmd.AddCommand(sandboxStopCmd)
+	sandboxTerminateCmd.SetHelpFunc(wrapHelp(helpmenus.RenderSandboxTerminateHelp))
+	sandboxCmd.AddCommand(sandboxTerminateCmd)
+	sandboxTerminateCmd.Flags().String("workspace", "", "Workspace name or ID for the picker (defaults to TNR_WORKSPACE, then main; IDs select their own workspace)")
 }
 
-func runSandboxStop(args []string) error {
+func runSandboxTerminate(cmd *cobra.Command, args []string) error {
 	interactive := tui.IsInteractive() && !JSONOutput
 	if len(args) == 0 && !interactive {
 		return usageErr("sandbox ID required in non-interactive mode")
 	}
 	if !YesFlag && !interactive {
-		return usageErr("use --yes to confirm stopping in non-interactive mode")
+		return usageErr("use --yes to confirm termination in non-interactive mode")
 	}
 	if len(args) == 1 {
 		if err := validateSandboxID(args[0]); err != nil {
@@ -51,7 +52,11 @@ func runSandboxStop(args []string) error {
 	if len(args) == 1 {
 		id, label = args[0], args[0]
 	} else {
-		picked, err := pickActiveSandbox(client, "Stop Sandbox")
+		workspaceID, err := sandboxWorkspace(cmd, client)
+		if err != nil {
+			return err
+		}
+		picked, err := pickActiveSandbox(client, workspaceID, "Terminate Sandbox")
 		if err != nil {
 			if errors.Is(err, tui.ErrCancelled) {
 				return nil
@@ -68,7 +73,7 @@ func runSandboxStop(args []string) error {
 	}
 
 	if !YesFlag {
-		if err := tui.ConfirmSandboxStop(label); err != nil {
+		if err := tui.ConfirmSandboxTerminate(label); err != nil {
 			if errors.Is(err, tui.ErrCancelled) {
 				return nil
 			}
@@ -83,20 +88,20 @@ func runSandboxStop(args []string) error {
 		return e
 	}
 	if interactive {
-		err = tui.RunProgress(fmt.Sprintf("Stopping sandbox %s...", id), stop, nil)
+		err = tui.RunProgress(fmt.Sprintf("Terminating sandbox %s...", id), stop, nil)
 	} else {
-		fmt.Fprintln(os.Stderr, "Stopping sandbox...")
+		fmt.Fprintln(os.Stderr, "Terminating sandbox...")
 		err = stop()
 	}
 	if err != nil {
-		return fmt.Errorf("failed to stop sandbox %s: %w", id, err)
+		return fmt.Errorf("failed to terminate sandbox %s: %w", id, err)
 	}
 
 	if JSONOutput {
 		printJSON(stopped)
 		return nil
 	}
-	message := fmt.Sprintf("Stopped sandbox %s", id)
+	message := fmt.Sprintf("Terminated sandbox %s", id)
 	if stopped.StoppedAt != nil {
 		message += " at " + utils.FormatSandboxTime(stopped.StoppedAt)
 	}

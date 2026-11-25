@@ -101,10 +101,11 @@ tnr scp 0:/home/ubuntu/results.txt ./
 tnr delete 0        # Delete instance
 
 # Sandboxes (addressed by their sbx- ID)
-tnr sandbox create --cpu 4 --memory 32 --storage 50 --gpu-type A6000   # Create one; returns while it starts
-tnr sandbox list                        # Monitor active sandboxes (--no-wait prints once)
+tnr sandbox create --gpu-type A6000     # Defaults: 4 CPUs, 32 GiB memory, 50 GiB storage
+tnr sandbox wait sbx-0123456789abcdef   # Wait until ready before executing commands
+tnr sandbox list                       # Print active sandboxes once; --watch monitors
 tnr sandbox exec sbx-0123456789abcdef -- nvidia-smi
-tnr sandbox stop sbx-0123456789abcdef --yes
+tnr sandbox terminate sbx-0123456789abcdef --yes
 ```
 
 `tnr login` opens a browser and returns to a loopback callback on

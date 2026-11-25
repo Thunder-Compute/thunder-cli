@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -206,6 +207,47 @@ func (c *Client) GetSandbox(ctx context.Context, id string) (*Sandbox, error) {
 		return nil, err
 	}
 	return &sandbox, nil
+}
+
+// WaitSandboxReady uses bounded server-side waits, falling back to polling
+// when the API predates the wait endpoint. ctx bounds the entire operation.
+// A terminal sandbox is returned so the caller can report its failure reason.
+func (c *Client) WaitSandboxReady(ctx context.Context, id string) (*Sandbox, error) {
+	poll := false
+	for {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		var sandbox *Sandbox
+		var err error
+		if !poll {
+			sandbox = new(Sandbox)
+			err = c.doRequest(ctx, http.MethodGet, "/v1/sandboxes/"+url.PathEscape(id)+"/wait?timeout_seconds=10", nil, sandbox)
+			var apiErr *APIError
+			if errors.As(err, &apiErr) {
+				if apiErr.StatusCode == http.StatusRequestTimeout && apiErr.Code == "sandbox_wait_timeout" {
+					continue
+				}
+				poll = apiErr.StatusCode == http.StatusNotFound
+			}
+		}
+		if poll {
+			sandbox, err = c.GetSandbox(ctx, id)
+		}
+		if err != nil {
+			return nil, err
+		}
+		if sandbox.Status != SandboxStatusCreated {
+			return sandbox, nil
+		}
+		timer := time.NewTimer(time.Second)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return nil, ctx.Err()
+		case <-timer.C:
+		}
+	}
 }
 
 func (c *Client) StopSandbox(ctx context.Context, id string) (*SandboxStopResponse, error) {

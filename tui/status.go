@@ -456,8 +456,10 @@ func (m statusModel) renderTable() string {
 		instances = sortedInstances
 	}
 
+	idWidth := 4
 	rows := make([][]string, len(instances))
 	for i, instance := range instances {
+		idWidth = max(idWidth, lipgloss.Width(instance.ID)+m.styles.cell.GetHorizontalFrameSize())
 		rows[i] = []string{
 			instance.ID,
 			instance.UUID,
@@ -471,7 +473,7 @@ func (m statusModel) renderTable() string {
 		}
 	}
 	return m.styles.table([]tableColumn{
-		{title: "ID", width: 4},
+		{title: "ID", width: idWidth},
 		{title: "UUID", width: 15},
 		{title: "Status", width: 14, render: m.formatStatus},
 		{title: "Address", width: 18},

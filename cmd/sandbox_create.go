@@ -17,9 +17,6 @@ import (
 
 const defaultSandboxTimeoutSeconds = 300
 
-// sandboxRequiredFlags are the resources the API has no default for.
-var sandboxRequiredFlags = []string{"cpu", "memory", "storage"}
-
 // sandboxGPUTypes are the GPU types the sandbox API accepts.
 var sandboxGPUTypes = []string{"A6000", "A100", "A100XL", "H100"}
 
@@ -34,7 +31,6 @@ var (
 	sandboxCreateBlockNetwork    bool
 	sandboxCreateEnv             []string
 	sandboxCreateImageID         string
-	sandboxCreateWorkspaceID     string
 	sandboxCreateTimingSensitive bool
 )
 
@@ -55,14 +51,14 @@ func init() {
 	flags.StringVar(&sandboxCreateName, "name", "", "Optional label for the sandbox")
 	flags.StringVar(&sandboxCreateGPUType, "gpu-type", "", "GPU type: "+strings.Join(sandboxGPUTypes, ", ")+" (omit for a CPU-only sandbox)")
 	flags.IntVar(&sandboxCreateGPUCount, "gpu-count", 0, "Number of GPUs (default 1 with --gpu-type)")
-	flags.IntVar(&sandboxCreateCPU, "cpu", 0, "CPU count (required)")
-	flags.IntVar(&sandboxCreateMemory, "memory", 0, "Memory in GiB (required)")
-	flags.IntVar(&sandboxCreateStorage, "storage", 0, "Storage in GiB (required)")
+	flags.IntVar(&sandboxCreateCPU, "cpu", 4, "CPU count")
+	flags.IntVar(&sandboxCreateMemory, "memory", 32, "Memory in GiB")
+	flags.IntVar(&sandboxCreateStorage, "storage", 50, "Storage in GiB")
 	flags.IntVar(&sandboxCreateTimeout, "timeout", defaultSandboxTimeoutSeconds, "Seconds the sandbox runs once ready before it is stopped (0 for no limit)")
 	flags.BoolVar(&sandboxCreateBlockNetwork, "block-network", false, "Block all outbound internet access")
 	flags.StringArrayVar(&sandboxCreateEnv, "env", nil, "Environment variable KEY=VALUE (repeatable)")
 	flags.StringVar(&sandboxCreateImageID, "image-id", "", "Ready container image to run (omit for a plain VM)")
-	flags.StringVar(&sandboxCreateWorkspaceID, "workspace-id", "", "Workspace to create the sandbox in (default main)")
+	flags.String("workspace", "", "Workspace name or ID (defaults to TNR_WORKSPACE, then main)")
 	flags.BoolVar(&sandboxCreateTimingSensitive, "timing-sensitive", false, "Pass the GPUs through whole for precise GPU timing (requires --image-id)")
 }
 
@@ -74,6 +70,10 @@ func runSandboxCreate(cmd *cobra.Command) error {
 	interactive := tui.IsInteractive() && !JSONOutput
 
 	client, err := getAuthenticatedClient()
+	if err != nil {
+		return err
+	}
+	req.WorkspaceID, err = sandboxWorkspace(cmd, client)
 	if err != nil {
 		return err
 	}
@@ -109,16 +109,6 @@ func runSandboxCreate(cmd *cobra.Command) error {
 func sandboxStartRequestFromFlags(cmd *cobra.Command) (api.SandboxStartRequest, error) {
 	var req api.SandboxStartRequest
 
-	var missing []string
-	for _, flag := range sandboxRequiredFlags {
-		if !cmd.Flags().Changed(flag) {
-			missing = append(missing, "--"+flag)
-		}
-	}
-	if len(missing) > 0 {
-		return req, usageErr("missing required flag(s): %s", strings.Join(missing, ", "))
-	}
-
 	gpuType := strings.ToUpper(strings.TrimSpace(sandboxCreateGPUType))
 	gpuCount := sandboxCreateGPUCount
 	switch {
@@ -131,22 +121,21 @@ func sandboxStartRequestFromFlags(cmd *cobra.Command) (api.SandboxStartRequest, 
 	case gpuType != "" && gpuCount < 1:
 		return req, usageErr("--gpu-count must be at least 1")
 	}
+	if int64(gpuCount) > math.MaxUint32 {
+		return req, usageErr("--gpu-count must not exceed %d", uint32(math.MaxUint32))
+	}
 	for _, resource := range []struct {
 		flag  string
 		value int
 	}{{"cpu", sandboxCreateCPU}, {"memory", sandboxCreateMemory}, {"storage", sandboxCreateStorage}} {
-		if resource.value < 1 {
-			return req, usageErr("--%s must be at least 1", resource.flag)
+		if resource.value < 1 || int64(resource.value) > math.MaxUint32 {
+			return req, usageErr("--%s must be between 1 and %d", resource.flag, uint32(math.MaxUint32))
 		}
 	}
 	if sandboxCreateTimeout < 0 || int64(sandboxCreateTimeout) > math.MaxUint32 {
 		return req, usageErr("--timeout must be between 0 and %d seconds", uint32(math.MaxUint32))
 	}
 	imageID, err := optionalIDFlag(cmd, "image-id", sandboxCreateImageID)
-	if err != nil {
-		return req, err
-	}
-	workspaceID, err := optionalIDFlag(cmd, "workspace-id", sandboxCreateWorkspaceID)
 	if err != nil {
 		return req, err
 	}
@@ -172,9 +161,8 @@ func sandboxStartRequestFromFlags(cmd *cobra.Command) (api.SandboxStartRequest, 
 	}
 
 	req = api.SandboxStartRequest{
-		WorkspaceID: workspaceID,
-		ImageID:     imageID,
-		Name:        sandboxCreateName,
+		ImageID: imageID,
+		Name:    sandboxCreateName,
 		Spec: api.SandboxResourceSpec{
 			CPUCount:   uint32(sandboxCreateCPU),
 			MemoryGiB:  uint32(sandboxCreateMemory),

@@ -11,7 +11,7 @@ import (
 )
 
 // sandboxSelectModel is the single-choice list behind the sandbox picker and
-// the stop confirmation.
+// the termination confirmation.
 type sandboxSelectModel struct {
 	title    string
 	prompt   string
@@ -115,14 +115,14 @@ func RunSandboxPicker(title string, sandboxes []api.Sandbox) (*api.Sandbox, erro
 	return &sandboxes[index], nil
 }
 
-// ConfirmSandboxStop asks the user to confirm stopping the sandbox described
+// ConfirmSandboxTerminate asks the user to confirm terminating the sandbox described
 // by label. Declining returns ErrCancelled.
-func ConfirmSandboxStop(label string) error {
+func ConfirmSandboxTerminate(label string) error {
 	index, err := runSandboxSelect(sandboxSelectModel{
-		title:   "Stop Sandbox",
-		warning: "Stopping a sandbox is immediate and cannot be undone.",
-		prompt:  "Stop " + label + "?",
-		options: []string{"✓ Yes, stop sandbox", "✗ No, cancel"},
+		title:   "Terminate Sandbox",
+		warning: "Terminating a sandbox is immediate and cannot be undone.",
+		prompt:  "Terminate " + label + "?",
+		options: []string{"✓ Yes, terminate sandbox", "✗ No, cancel"},
 		danger:  0,
 	})
 	if err != nil {

@@ -43,13 +43,16 @@ tnr scp <src> <dst>  # Transfer files
 tnr delete <id>      # Delete an instance
 tnr port <id> <port> # Forward a port
 
-tnr sandbox create --cpu 4 --memory 32 --storage 50 [flags]   # Create a sandbox; returns while it starts
-tnr sandbox list                         # List and monitor sandboxes
+tnr sandbox create [flags]              # Defaults: 4 CPUs, 32 GiB memory, 50 GiB storage
+tnr sandbox wait <sbx-id>                # Wait for readiness (default timeout 300 seconds)
+tnr sandbox list                        # Print once; --watch monitors
 tnr sandbox exec <sbx-id> -- <command>   # Run a command; exits with its code
-tnr sandbox stop <sbx-id> --yes          # Stop a sandbox
+tnr sandbox terminate <sbx-id> --yes     # Terminate a sandbox
 ```
 
 Instance IDs are integers; sandbox IDs start with `sbx-`. Add `--json` for scripted/non-interactive usage.
+
+Sandbox creation, listing and the termination picker accept `--workspace` with a name or ID, falling back to `TNR_WORKSPACE` and then main, as the Python SDK does. Commands given a sandbox ID use its stored workspace. `create --timeout` sets the lifetime; `wait --timeout` bounds readiness waiting; `exec --timeout` stops waiting for a command but may leave it running. Exec failures preserve captured JSON output with a null exit code when the remote outcome is unknown; CLI exec has no reattachment handle.
 
 ## Release Notes
 

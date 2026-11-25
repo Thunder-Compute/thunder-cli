@@ -15,9 +15,8 @@ import (
 )
 
 var (
-	sandboxListStatus      string
-	sandboxListWorkspaceID string
-	sandboxListNoWait      bool
+	sandboxListStatus string
+	sandboxListWatch  bool
 )
 
 var sandboxListCmd = &cobra.Command{
@@ -34,16 +33,19 @@ func init() {
 	sandboxListCmd.SetHelpFunc(wrapHelp(helpmenus.RenderSandboxListHelp))
 	sandboxCmd.AddCommand(sandboxListCmd)
 	sandboxListCmd.Flags().StringVar(&sandboxListStatus, "status", "active", "Which sandboxes to list: active, all, created, ready, finished or failed")
-	sandboxListCmd.Flags().StringVar(&sandboxListWorkspaceID, "workspace-id", "", "Workspace to list (default main)")
-	sandboxListCmd.Flags().BoolVar(&sandboxListNoWait, "no-wait", false, "Display the list once and exit without monitoring")
+	sandboxListCmd.Flags().String("workspace", "", "Workspace name or ID (defaults to TNR_WORKSPACE, then main)")
+	sandboxListCmd.Flags().BoolVar(&sandboxListWatch, "watch", false, "Monitor the list until Q (requires a terminal; unavailable with --json)")
 }
 
 func runSandboxList(cmd *cobra.Command) error {
-	workspaceID, err := optionalIDFlag(cmd, "workspace-id", sandboxListWorkspaceID)
+	if sandboxListWatch && (JSONOutput || !tui.IsInteractive()) {
+		return usageErr("--watch requires a terminal and cannot be combined with --json")
+	}
+	client, err := getAuthenticatedClient()
 	if err != nil {
 		return err
 	}
-	client, err := getAuthenticatedClient()
+	workspaceID, err := sandboxWorkspace(cmd, client)
 	if err != nil {
 		return err
 	}
@@ -57,7 +59,7 @@ func runSandboxList(cmd *cobra.Command) error {
 		sandboxes, e = fetch()
 		return e
 	}
-	if sandboxListNoWait {
+	if !sandboxListWatch {
 		err = load()
 	} else {
 		err = tui.RunWithBusySpinner("Fetching sandboxes...", os.Stdout, load)
@@ -73,7 +75,7 @@ func runSandboxList(cmd *cobra.Command) error {
 		renderPlainSandboxTable(sandboxes)
 		return nil
 	}
-	return tui.RunSandboxList(fetch, !sandboxListNoWait, sandboxes)
+	return tui.RunSandboxList(fetch, sandboxListWatch, sandboxes)
 }
 
 // renderPlainSandboxTable prints the columns of the interactive sandbox list

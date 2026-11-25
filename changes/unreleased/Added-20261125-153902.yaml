@@ -1,3 +1,3 @@
 kind: Added
-body: Add 'tnr sandbox' commands to create, list and stop sandboxes and to run commands in them.
+body: Add 'tnr sandbox' commands to create, list, wait for and terminate sandboxes and run commands in them, with Python SDK resource defaults and workspace selection. Listing prints once unless --watch is set; exec timeout errors preserve captured output and explain that the command may still be running.
 time: 2026-11-25T15:39:02.164111+11:00

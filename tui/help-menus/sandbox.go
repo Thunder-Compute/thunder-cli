@@ -99,7 +99,8 @@ func RenderSandboxHelp(cmd *cobra.Command) {
 		commands: [][2]string{
 			{"create", "Create a sandbox"},
 			{"list", "List sandboxes"},
-			{"stop", "Stop a sandbox"},
+			{"wait", "Wait until a sandbox is ready"},
+			{"terminate", "Terminate a sandbox"},
 			{"exec", "Run a command in a sandbox"},
 		},
 		notes: []string{
@@ -113,11 +114,11 @@ func RenderSandboxCreateHelp(cmd *cobra.Command) {
 	renderSandboxHelp(sandboxHelp{
 		title:    "SANDBOX CREATE COMMAND",
 		subtitle: "Create a sandbox and return while it starts",
-		usage:    [][2]string{{"", "tnr sandbox create --cpu <count> --memory <GiB> --storage <GiB> [flags]"}},
+		usage:    [][2]string{{"", "tnr sandbox create [flags]"}},
 		options: [][2]string{
-			{"--cpu", "CPU count (required)"},
-			{"--memory", "Memory in GiB (required)"},
-			{"--storage", "Storage in GiB (required)"},
+			{"--cpu", "CPU count (default 4)"},
+			{"--memory", "Memory in GiB (default 32)"},
+			{"--storage", "Storage in GiB (default 50)"},
 			{"--gpu-type", "A6000, A100, A100XL or H100; omit for a CPU-only sandbox"},
 			{"--gpu-count", "Number of GPUs (default 1 with --gpu-type)"},
 			{"--name", "Optional label for the sandbox"},
@@ -125,19 +126,19 @@ func RenderSandboxCreateHelp(cmd *cobra.Command) {
 			{"--block-network", "Block all outbound internet access"},
 			{"--env", "Environment variable KEY=VALUE (repeatable)"},
 			{"--image-id", "Ready container image to run commands in; omit for a plain VM"},
-			{"--workspace-id", "Workspace to create the sandbox in (default main)"},
+			{"--workspace", "Workspace name or ID (defaults to TNR_WORKSPACE, then main)"},
 			{"--timing-sensitive", "Pass the GPUs through whole for precise GPU timing; requires --image-id"},
 		},
 		examples: [][2]string{
-			{"A CPU-only sandbox", "tnr sandbox create --cpu 4 --memory 32 --storage 50"},
-			{"One A6000 for an hour, without internet access", "tnr sandbox create --cpu 4 --memory 32 --storage 50 --gpu-type A6000 --timeout 3600 --block-network"},
-			{"A sandbox running a container image in another workspace", "tnr sandbox create --cpu 4 --memory 32 --storage 50 --image-id <image_id> --workspace-id <workspace_id>"},
-			{"A GPU benchmark that depends on timing", "tnr sandbox create --cpu 4 --memory 32 --storage 50 --gpu-type A6000 --image-id <image_id> --timing-sensitive"},
+			{"A CPU-only sandbox", "tnr sandbox create"},
+			{"One A6000 for an hour, without internet access", "tnr sandbox create --gpu-type A6000 --timeout 3600 --block-network"},
+			{"A sandbox running a container image in another workspace", "tnr sandbox create --image-id <image_id> --workspace research"},
+			{"A GPU benchmark that depends on timing", "tnr sandbox create --gpu-type A6000 --image-id <image_id> --timing-sensitive"},
 		},
 		notes: []string{
-			"--cpu, --memory and --storage are required; every other flag is optional, and tnr never prompts",
+			"Resource defaults match the Python SDK: 4 CPUs, 32 GiB memory and 50 GiB storage; tnr never prompts",
 			"Resources must fit a configured sandbox spec; the API refuses a request that does not",
-			"The sandbox is still starting when tnr returns; watch it with 'tnr sandbox list' and run commands once it is ready",
+			"The sandbox is still starting when tnr returns; use 'tnr sandbox wait <sandbox_id>' before running commands",
 		},
 	})
 }
@@ -146,36 +147,60 @@ func RenderSandboxListHelp(cmd *cobra.Command) {
 	renderSandboxHelp(sandboxHelp{
 		title:    "SANDBOX LIST COMMAND",
 		subtitle: "List and monitor your sandboxes",
-		usage:    [][2]string{{"", "tnr sandbox list [--status <status>] [--workspace-id <workspace_id>] [--no-wait]"}},
+		usage:    [][2]string{{"", "tnr sandbox list [--status <status>] [--workspace <name_or_id>] [--watch]"}},
 		options: [][2]string{
 			{"--status", "active (default), all, created, ready, finished or failed"},
-			{"--workspace-id", "Workspace to list (default main)"},
-			{"--no-wait", "Display the list once and exit without monitoring"},
+			{"--workspace", "Workspace name or ID (defaults to TNR_WORKSPACE, then main)"},
+			{"--watch", "Monitor until Q; requires a terminal and cannot be combined with --json"},
 		},
 		examples: [][2]string{
-			{"Monitor running and starting sandboxes until you press Q", "tnr sandbox list"},
-			{"Display them once and exit", "tnr sandbox list --no-wait"},
+			{"Display them once and exit", "tnr sandbox list"},
+			{"Monitor running and starting sandboxes until you press Q", "tnr sandbox list --watch"},
 			{"List every sandbox, including stopped ones", "tnr sandbox list --status all"},
-			{"List the active sandboxes in another workspace", "tnr sandbox list --workspace-id <workspace_id>"},
+			{"List the active sandboxes in another workspace", "tnr sandbox list --workspace research"},
 		},
 	})
 }
 
-func RenderSandboxStopHelp(cmd *cobra.Command) {
+func RenderSandboxTerminateHelp(cmd *cobra.Command) {
 	renderSandboxHelp(sandboxHelp{
-		title:    "SANDBOX STOP COMMAND",
-		subtitle: "Stop a sandbox",
+		title:    "SANDBOX TERMINATE COMMAND",
+		subtitle: "Terminate a sandbox",
 		usage: [][2]string{
-			{"Interactive", "tnr sandbox stop"},
-			{"Non-interactive", "tnr sandbox stop <sandbox_id> --yes"},
+			{"Interactive", "tnr sandbox terminate [--workspace <name_or_id>]"},
+			{"Non-interactive", "tnr sandbox terminate <sandbox_id> --yes"},
+		},
+		options: [][2]string{
+			{"--workspace", "Workspace name or ID for the picker (defaults to TNR_WORKSPACE, then main)"},
 		},
 		examples: [][2]string{
-			{"Choose an active sandbox from a list", "tnr sandbox stop"},
-			{"Stop one sandbox without a prompt", "tnr sandbox stop sbx-0123456789abcdef --yes"},
+			{"Choose an active sandbox from a list", "tnr sandbox terminate"},
+			{"Terminate one sandbox without a prompt", "tnr sandbox terminate sbx-0123456789abcdef --yes"},
 		},
 		notes: []string{
-			"Stopping is immediate and cannot be undone",
+			"Termination is immediate and cannot be undone",
 			"Without a terminal, give the sandbox ID and --yes",
+			"A sandbox ID selects its own workspace, independently of --workspace or TNR_WORKSPACE",
+		},
+	})
+}
+
+func RenderSandboxWaitHelp(cmd *cobra.Command) {
+	renderSandboxHelp(sandboxHelp{
+		title:    "SANDBOX WAIT COMMAND",
+		subtitle: "Wait until a sandbox is ready, like the SDK's wait_until_ready()",
+		usage:    [][2]string{{"", "tnr sandbox wait <sandbox_id> [--timeout <seconds>]"}},
+		options: [][2]string{
+			{"--timeout", "Seconds to wait for readiness (default 300, 0 for no limit)"},
+		},
+		examples: [][2]string{
+			{"Wait before running a command", "tnr sandbox wait sbx-0123456789abcdef && tnr sandbox exec sbx-0123456789abcdef -- nvidia-smi"},
+		},
+		notes: []string{
+			"Exits successfully when ready, or with an error if startup fails or the wait times out",
+			"Waits for sandbox initialization, not application health",
+			"Timeout and cancellation stop waiting; they do not terminate the sandbox or change its lifetime",
+			"With --json, returns the ready sandbox record",
 		},
 	})
 }
@@ -196,6 +221,8 @@ func RenderSandboxExecHelp(cmd *cobra.Command) {
 		notes: []string{
 			"tnr exits with the command's exit code",
 			"Output streams as it is produced; with --json it is collected into one object with exit_code, stdout and stderr",
+			"On timeout or interruption, the remote command may still be running; this CLI cannot reattach to it",
+			"JSON failures preserve captured stdout and stderr, with error and a null exit_code when the remote result is unknown",
 			"Standard input is forwarded when it is not a terminal; there is no interactive terminal",
 			"In a sandbox created with --image-id, the command runs inside its container",
 			"Works in any workspace you can use; tnr gets an SSH certificate for the sandbox's own workspace",

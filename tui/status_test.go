@@ -147,3 +147,13 @@ func TestStatusFinalSnapshotKeepsLatestStateWithoutLiveControls(t *testing.T) {
 func stripANSI(s string) string {
 	return ansi.Strip(s)
 }
+
+func TestStatusTablePreservesCompleteInstanceIDs(t *testing.T) {
+	InitCommonStyles(os.Stdout)
+	instances := []api.Instance{{ID: "100", UUID: "first"}, {ID: "12345", UUID: "second"}}
+	m := newStatusModel(nil, false, instances, false)
+	rows := strings.Split(stripANSI(m.renderTable()), "\n")
+	require.GreaterOrEqual(t, len(rows), 4)
+	assert.Equal(t, "100", strings.Fields(rows[2])[0])
+	assert.Equal(t, "12345", strings.Fields(rows[3])[0])
+}

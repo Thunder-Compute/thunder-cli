@@ -57,8 +57,9 @@ func runSandboxExec(id string, command []string) error {
 	if err := validateSandboxID(id); err != nil {
 		return err
 	}
-	if sandboxExecTimeout < 0 {
-		return usageErr("--timeout must not be negative")
+	duration, err := sandboxTimeoutDuration(sandboxExecTimeout)
+	if err != nil {
+		return err
 	}
 
 	client, err := getAuthenticatedClient()
@@ -70,7 +71,7 @@ func runSandboxExec(id string, command []string) error {
 	defer stop()
 	if sandboxExecTimeout > 0 {
 		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, time.Duration(sandboxExecTimeout)*time.Second)
+		ctx, cancel = context.WithTimeout(ctx, duration)
 		defer cancel()
 	}
 
@@ -78,8 +79,11 @@ func runSandboxExec(id string, command []string) error {
 	if err != nil {
 		return sandboxExecError(ctx, fmt.Errorf("failed to fetch sandbox: %w", err))
 	}
-	if sandbox.Status != api.SandboxStatusReady || sandbox.SSH == nil {
+	if sandbox.Status != api.SandboxStatusReady {
 		return usageErr("sandbox %s is %s; commands can only run in a ready sandbox", id, sandbox.Status)
+	}
+	if sandbox.SSH == nil {
+		return clierr.Mark(fmt.Errorf("sandbox %s is ready but has no SSH endpoint; try again shortly", id))
 	}
 	if sandbox.SSH.ProxyJump != nil {
 		return usageErr("sandbox %s is reached through a jump host, which 'tnr sandbox exec' does not support yet", id)
@@ -121,7 +125,7 @@ func runSandboxExec(id string, command []string) error {
 		if !renew && utils.IsAuthError(err) {
 			continue
 		}
-		return sandboxExecError(ctx, err)
+		return reportSandboxExecFailure(ctx, err, capturedOut.String(), capturedErr.String())
 	}
 
 	if JSONOutput {
@@ -135,6 +139,33 @@ func runSandboxExec(id string, command []string) error {
 		return &exitCodeError{code: exitCode}
 	}
 	return nil
+}
+
+// reportSandboxExecFailure preserves partial output and uses a null exit code
+// because a lost connection or local timeout cannot establish a remote result.
+func reportSandboxExecFailure(ctx context.Context, err error, stdout, stderr string) error {
+	err = sandboxExecError(ctx, err)
+	code := 1
+	if ctx.Err() == context.Canceled {
+		code = 130
+	}
+	if ctx.Err() != nil {
+		err = clierr.Mark(fmt.Errorf("%w; the remote command may still be running; this CLI cannot reattach to it", err))
+	}
+	if JSONOutput {
+		printJSON(map[string]any{
+			"error":     err.Error(),
+			"exit_code": nil,
+			"stdout":    stdout,
+			"stderr":    stderr,
+		})
+		return &exitCodeError{code: code}
+	}
+	if ctx.Err() != nil {
+		PrintError(err)
+		return &exitCodeError{code: code}
+	}
+	return err
 }
 
 // sandboxRemoteCommand quotes command for the sandbox's shell, running it in
