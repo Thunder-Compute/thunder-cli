@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"golang.org/x/crypto/ssh"
+	"golang.org/x/term"
 
 	"github.com/Thunder-Compute/thunder-cli/api"
 )
@@ -199,7 +200,9 @@ func saveSandboxCredential(dir, certificateFile, metaFile string, key ed25519.Pr
 // exit status. stdin, when not nil, is copied to the command until it ends.
 // Host keys are not checked or stored: sandbox addresses are reused by other
 // sandboxes. Cancelling ctx closes the connection and returns ctx's error.
-func RunSandboxCommand(ctx context.Context, address, user string, signer ssh.Signer, command string, stdin io.Reader, stdout, stderr io.Writer) (int, error) {
+func RunSandboxCommand(ctx context.Context, address, user string, signer ssh.Signer, command string, stdin io.Reader, stdout, stderr io.Writer, pty bool) (int, error) {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
 	config := &ssh.ClientConfig{
 		User:            user,
 		Auth:            []ssh.AuthMethod{ssh.PublicKeys(signer)},
@@ -233,6 +236,27 @@ func RunSandboxCommand(ctx context.Context, address, user string, signer ssh.Sig
 		return 0, fmt.Errorf("failed to open SSH session: %w", err)
 	}
 	defer session.Close()
+	if pty {
+		input, ok := stdin.(*os.File)
+		output, outOK := stdout.(*os.File)
+		if !ok || !outOK || !term.IsTerminal(int(input.Fd())) || !term.IsTerminal(int(output.Fd())) {
+			return 0, errors.New("PTY requires terminal input and output")
+		}
+		width, height, err := term.GetSize(int(output.Fd()))
+		if err != nil {
+			return 0, fmt.Errorf("failed to read terminal size: %w", err)
+		}
+		if err := session.RequestPty("xterm-256color", height, width, ssh.TerminalModes{ssh.ECHO: 1}); err != nil {
+			return 0, fmt.Errorf("failed to request PTY: %w", err)
+		}
+		state, err := term.MakeRaw(int(input.Fd()))
+		if err != nil {
+			return 0, fmt.Errorf("failed to set raw terminal mode: %w", err)
+		}
+		defer term.Restore(int(input.Fd()), state)
+		go watchWindowSize(ctx, int(output.Fd()), session)
+	}
+	go startKeepalive(ctx, client.client)
 	session.Stdout = stdout
 	session.Stderr = stderr
 	if stdin != nil {

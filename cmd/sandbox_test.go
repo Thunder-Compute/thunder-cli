@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -67,6 +68,61 @@ func TestSandboxWorkspaceAndDefaults(t *testing.T) {
 	}
 }
 
+func TestSandboxInspectionScopeAndPagination(t *testing.T) {
+	imageID := strings.Repeat("a", 64)
+	var imageRequests, logRequests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, http.MethodGet, r.Method)
+		switch r.URL.Path {
+		case "/v1/workspaces":
+			_, _ = io.WriteString(w, `[{"id":"ws-research","name":"Research"}]`)
+		case "/v1/sandbox-images":
+			imageRequests.Add(1)
+			assert.Equal(t, "ws-research", r.URL.Query().Get("workspace_id"))
+			_ = json.NewEncoder(w).Encode([]api.SandboxImage{{ID: imageID, State: "READY", WorkspaceID: "ws-research"}})
+		case "/v1/sandboxes/sbx-qa/logs":
+			logRequests.Add(1)
+			assert.Empty(t, r.URL.Query().Get("workspace_id"))
+			assert.Equal(t, "100", r.URL.Query().Get("limit"))
+			if r.URL.Query().Get("page_token") == "" {
+				_, _ = io.WriteString(w, `{"logs":[{"id":"one","event":"created"}],"next_page_token":"next"}`)
+			} else {
+				assert.Equal(t, "next", r.URL.Query().Get("page_token"))
+				_, _ = io.WriteString(w, `{"logs":[{"id":"two","event":"ready"}]}`)
+			}
+		default:
+			t.Errorf("unexpected request: %s", r.URL)
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	env := map[string]string{"TNR_API_TOKEN": "test-token", "TNR_API_URL": server.URL, "TNR_WORKSPACE": "Research"}
+	result := runCLI(t, env, "sandbox", "images", "--json")
+	require.Equal(t, 0, result.exitCode, result.stderr)
+	var images []api.SandboxImage
+	decodeSingleJSONDocument(t, result.stdout, &images)
+	require.Len(t, images, 1)
+	assert.Equal(t, imageID, images[0].ID)
+	env["TNR_WORKSPACE"] = "does-not-exist"
+	result = runCLI(t, env, "sandbox", "logs", "sbx-qa", "--json")
+	require.Equal(t, 0, result.exitCode, result.stderr)
+	var logs []api.SandboxLog
+	decodeSingleJSONDocument(t, result.stdout, &logs)
+	require.Len(t, logs, 2)
+	assert.Equal(t, "one", logs[0].ID)
+	assert.Equal(t, "two", logs[1].ID)
+	assert.Equal(t, int32(1), imageRequests.Load())
+	assert.Equal(t, int32(2), logRequests.Load())
+}
+
+func TestSandboxPTYRejectsJSONBeforeAuthentication(t *testing.T) {
+	result := runCLI(t, nil, "sandbox", "exec", "--pty", "--json", "sbx-qa", "--", "sh")
+	require.Equal(t, 1, result.exitCode)
+	var response map[string]any
+	decodeSingleJSONDocument(t, result.stdout, &response)
+	assert.Contains(t, response["error"], "--pty requires a terminal")
+}
+
 func TestSandboxRejectsInvalidResourceAndTimeoutBounds(t *testing.T) {
 	if strconv.IntSize < 64 {
 		t.Skip("flag parser already rejects these values on 32-bit platforms")
@@ -77,7 +133,7 @@ func TestSandboxRejectsInvalidResourceAndTimeoutBounds(t *testing.T) {
 		{"create", "--storage", "4294967346"},
 		{"create", "--gpu-count", "4294967297", "--gpu-type", "A6000"},
 		{"exec", "--timeout", "9223372037", "sbx-qa", "--", "true"},
-		{"wait", "--timeout", "9223372037", "sbx-qa"},
+		{"wait-until-ready", "--timeout", "9223372037", "sbx-qa"},
 	} {
 		t.Run(args[0]+args[1], func(t *testing.T) {
 			result := runCLI(t, nil, append([]string{"--json", "sandbox"}, args...)...)
@@ -130,7 +186,7 @@ func TestSandboxWaitOutcomes(t *testing.T) {
 				_ = json.NewEncoder(w).Encode(api.Sandbox{ID: "sbx-qa", Status: tc.status, Failure: "startup detail"})
 			}))
 			defer server.Close()
-			result := runCLI(t, map[string]string{"TNR_API_TOKEN": "test-token", "TNR_API_URL": server.URL}, "sandbox", "wait", "sbx-qa", "--timeout", "1", "--json")
+			result := runCLI(t, map[string]string{"TNR_API_TOKEN": "test-token", "TNR_API_URL": server.URL}, "sandbox", "wait-until-ready", "sbx-qa", "--timeout", "1", "--json")
 			require.Equal(t, tc.wantExit, result.exitCode, "%s\n%s", result.stdout, result.stderr)
 			var response map[string]any
 			decodeSingleJSONDocument(t, result.stdout, &response)

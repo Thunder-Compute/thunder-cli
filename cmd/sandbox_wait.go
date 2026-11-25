@@ -18,7 +18,7 @@ import (
 var sandboxWaitTimeout int
 
 var sandboxWaitCmd = &cobra.Command{
-	Use:          "wait <sandbox_id>",
+	Use:          "wait-until-ready <sandbox_id>",
 	Short:        "Wait until a sandbox is ready",
 	Args:         wrapArgs(cobra.ExactArgs(1)),
 	SilenceUsage: true,

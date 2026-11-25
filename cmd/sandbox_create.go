@@ -54,7 +54,7 @@ func init() {
 	flags.IntVar(&sandboxCreateCPU, "cpu", 4, "CPU count")
 	flags.IntVar(&sandboxCreateMemory, "memory", 32, "Memory in GiB")
 	flags.IntVar(&sandboxCreateStorage, "storage", 50, "Storage in GiB")
-	flags.IntVar(&sandboxCreateTimeout, "timeout", defaultSandboxTimeoutSeconds, "Seconds the sandbox runs once ready before it is stopped (0 for no limit)")
+	flags.IntVar(&sandboxCreateTimeout, "timeout", defaultSandboxTimeoutSeconds, "Seconds the sandbox runs once ready before it is terminated (0 for no limit)")
 	flags.BoolVar(&sandboxCreateBlockNetwork, "block-network", false, "Block all outbound internet access")
 	flags.StringArrayVar(&sandboxCreateEnv, "env", nil, "Environment variable KEY=VALUE (repeatable)")
 	flags.StringVar(&sandboxCreateImageID, "image-id", "", "Ready container image to run (omit for a plain VM)")

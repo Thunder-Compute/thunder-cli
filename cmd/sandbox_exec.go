@@ -27,6 +27,7 @@ import (
 const sandboxContainerName = "thunder-sandbox"
 
 var sandboxExecTimeout int
+var sandboxExecPTY bool
 
 var sandboxExecCmd = &cobra.Command{
 	Use:   "exec <sandbox_id> -- <command> [args...]",
@@ -51,9 +52,13 @@ func init() {
 	sandboxExecCmd.SetHelpFunc(wrapHelp(helpmenus.RenderSandboxExecHelp))
 	sandboxCmd.AddCommand(sandboxExecCmd)
 	sandboxExecCmd.Flags().IntVar(&sandboxExecTimeout, "timeout", 0, "Seconds to wait for the command before giving up (0 for no limit)")
+	sandboxExecCmd.Flags().BoolVar(&sandboxExecPTY, "pty", false, "Allocate an interactive terminal (requires a terminal; unavailable with --json)")
 }
 
 func runSandboxExec(id string, command []string) error {
+	if sandboxExecPTY && (JSONOutput || !termx.IsTerminal(os.Stdin.Fd()) || !termx.IsTerminal(os.Stdout.Fd())) {
+		return usageErr("--pty requires a terminal on stdin and stdout and cannot be combined with --json")
+	}
 	if err := validateSandboxID(id); err != nil {
 		return err
 	}
@@ -99,7 +104,7 @@ func runSandboxExec(id string, command []string) error {
 	}
 
 	var stdin io.Reader
-	if !termx.IsTerminal(os.Stdin.Fd()) {
+	if sandboxExecPTY || !termx.IsTerminal(os.Stdin.Fd()) {
 		stdin = os.Stdin
 	}
 	stdout, stderr := io.Writer(os.Stdout), io.Writer(os.Stderr)
@@ -109,7 +114,7 @@ func runSandboxExec(id string, command []string) error {
 	}
 
 	address := net.JoinHostPort(sandbox.SSH.Host, strconv.Itoa(int(sandbox.SSH.Port)))
-	remoteCommand := sandboxRemoteCommand(*sandbox, command)
+	remoteCommand := sandboxRemoteCommand(*sandbox, command, sandboxExecPTY)
 	var exitCode int
 	// A cached certificate can be unexpired and still refused, for example one
 	// issued by another environment, so a refusal earns one fresh certificate.
@@ -118,7 +123,7 @@ func runSandboxExec(id string, command []string) error {
 		if err != nil {
 			return sandboxExecError(ctx, err)
 		}
-		exitCode, err = utils.RunSandboxCommand(ctx, address, sandbox.SSH.User, signer, remoteCommand, stdin, stdout, stderr)
+		exitCode, err = utils.RunSandboxCommand(ctx, address, sandbox.SSH.User, signer, remoteCommand, stdin, stdout, stderr, sandboxExecPTY)
 		if err == nil {
 			break
 		}
@@ -170,9 +175,13 @@ func reportSandboxExecFailure(ctx context.Context, err error, stdout, stderr str
 
 // sandboxRemoteCommand quotes command for the sandbox's shell, running it in
 // the sandbox's container when it was started from an image.
-func sandboxRemoteCommand(sandbox api.Sandbox, command []string) string {
+func sandboxRemoteCommand(sandbox api.Sandbox, command []string, pty bool) string {
 	if sandbox.RunsInContainer() {
-		command = append([]string{"sudo", "--non-interactive", "docker", "exec", "--interactive", sandboxContainerName}, command...)
+		prefix := []string{"sudo", "--non-interactive", "docker", "exec", "--interactive"}
+		if pty {
+			prefix = append(prefix, "--tty")
+		}
+		command = append(append(prefix, sandboxContainerName), command...)
 	}
 	quoted := make([]string, len(command))
 	for i, arg := range command {

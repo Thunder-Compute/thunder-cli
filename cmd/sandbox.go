@@ -19,7 +19,7 @@ var sandboxCmd = &cobra.Command{
 	Use:     "sandbox",
 	Aliases: []string{"sandboxes", "sbx"},
 	Short:   "Manage Thunder Compute sandboxes",
-	Long:    "Create, list, wait for, terminate and run commands in Thunder Compute sandboxes.",
+	Long:    "Create, list, wait for readiness, terminate and run commands in Thunder Compute sandboxes. Discover images and inspect lifecycle logs.",
 	Args:    wrapArgs(cobra.NoArgs),
 	Run: func(cmd *cobra.Command, args []string) {
 		_ = cmd.Help()

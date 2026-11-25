@@ -43,10 +43,10 @@ func SandboxListRow(sandbox api.Sandbox) []string {
 		sandbox.ID,
 		name,
 		sandbox.Status,
-		fmt.Sprintf("%dGB", sandbox.Spec.StorageGiB),
+		fmt.Sprintf("%dGiB", sandbox.Spec.StorageGiB),
 		gpu,
 		fmt.Sprint(sandbox.Spec.CPUCount),
-		fmt.Sprintf("%dGB", sandbox.Spec.MemoryGiB),
+		fmt.Sprintf("%dGiB", sandbox.Spec.MemoryGiB),
 		utils.FormatSandboxExpiry(sandbox),
 	}
 }
@@ -83,7 +83,10 @@ type sandboxListModel struct {
 	startingSince  time.Time
 	emptyStartedAt time.Time
 
-	styles statusStyles
+	styles   statusStyles
+	width    int
+	height   int
+	overflow bool
 }
 
 type sandboxesMsg struct {
@@ -155,6 +158,12 @@ func (m sandboxListModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 
 	switch msg := msg.(type) {
+	case tea.WindowSizeMsg:
+		m.width = msg.Width
+		m.height = msg.Height
+		if m.stopForOverflow() {
+			return m, deferQuit()
+		}
 	case tea.KeyMsg:
 		switch msg.String() {
 		case "q", "Q", "esc", "ctrl+c":
@@ -186,13 +195,29 @@ func (m sandboxListModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.refreshErr = nil
 		m.nextRetryAt = time.Time{}
 		m.trackPollState()
+		if m.stopForOverflow() {
+			return m, deferQuit()
+		}
 		return m, tickAfter(m.nextPollDelay())
 	}
 
 	return m, nil
 }
 
+// Finish with a full static listing if a resize or refresh makes monitoring
+// too tall. Bubble Tea would otherwise clip the first sandboxes off screen.
+func (m *sandboxListModel) stopForOverflow() bool {
+	if m.monitoring && m.height > 0 && lipgloss.Height(m.View()) >= m.height {
+		m.monitoring, m.quitting, m.overflow = false, true, true
+		return true
+	}
+	return false
+}
+
 func (m sandboxListModel) View() string {
+	if m.overflow {
+		return "" // Clear the live view; RunSandboxList prints the complete list.
+	}
 	var b strings.Builder
 
 	if len(m.sandboxes) == 0 {
@@ -202,7 +227,34 @@ func (m sandboxListModel) View() string {
 		for i, sandbox := range m.sandboxes {
 			rows[i] = SandboxListRow(sandbox)
 		}
-		b.WriteString(m.styles.table(sandboxListColumns, rows))
+		columns := append([]tableColumn(nil), sandboxListColumns...)
+		tableWidth := 0
+		for i := range columns {
+			if i != 1 { // Labels may be abbreviated; identities and resources may not.
+				for _, row := range rows {
+					columns[i].width = max(columns[i].width, lipgloss.Width(row[i])+m.styles.cell.GetHorizontalFrameSize())
+				}
+			}
+			tableWidth += columns[i].width + 2
+		}
+		if m.width > 0 && m.width < tableWidth {
+			// Cards keep every field visible instead of clipping the right-hand
+			// columns. Wrap values so even long names remain readable.
+			for _, row := range rows {
+				lines := []string{
+					"ID: " + row[0] + "  Name: " + row[1],
+					"Status: " + row[2] + "  GPU: " + row[4] + "  vCPUs: " + row[5],
+					"Disk: " + row[3] + "  RAM: " + row[6] + "  Expires: " + row[7],
+				}
+				for _, line := range lines {
+					b.WriteString(lipgloss.NewStyle().Width(m.width).Render(line))
+					b.WriteString("\n")
+				}
+				b.WriteString("\n")
+			}
+		} else {
+			b.WriteString(m.styles.table(columns, rows))
+		}
 	}
 	b.WriteString("\n")
 
@@ -237,23 +289,27 @@ func RunSandboxList(fetch func() ([]api.Sandbox, error), monitoring bool, sandbo
 	InitCommonStyles(os.Stdout)
 
 	m := newSandboxListModel(fetch, monitoring, sandboxes)
-	if m.monitoring {
-		if _, height, err := term.GetSize(int(os.Stdout.Fd())); err == nil && lipgloss.Height(m.View()) >= height {
-			m.monitoring = false
-		}
+	if width, height, err := term.GetSize(int(os.Stdout.Fd())); err == nil {
+		m.width, m.height = width, height
+	}
+	if m.monitoring && m.height > 0 && lipgloss.Height(m.View()) >= m.height {
+		m.monitoring = false
 	}
 	if !m.monitoring {
 		_, err := fmt.Fprint(os.Stdout, m.View())
 		return err
 	}
 
-	disableResizeSignal()
-
 	finalModel, err := RunProgram(NewProgram(m, tea.WithOutput(os.Stdout)))
 	if err != nil {
 		return fmt.Errorf("error running sandbox list TUI: %w", err)
 	}
 	if final, ok := finalModel.(sandboxListModel); ok {
+		if final.overflow {
+			final.overflow = false
+			_, err := fmt.Fprint(os.Stdout, final.View())
+			return err
+		}
 		return final.err
 	}
 	return nil

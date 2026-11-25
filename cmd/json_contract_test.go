@@ -337,7 +337,7 @@ func TestCommandsRejectUnexpectedPositionalsInJSONMode(t *testing.T) {
 		{name: "sandbox list", args: []string{"sandbox", "list", "unexpected", "--json"}},
 		{name: "sandbox terminate", args: []string{"sandbox", "terminate", "one", "two", "--json"}},
 		{name: "sandbox exec", args: []string{"sandbox", "exec", "sbx-0123456789abcdef", "--json"}},
-		{name: "sandbox wait", args: []string{"sandbox", "wait", "one", "two", "--json"}},
+		{name: "sandbox wait", args: []string{"sandbox", "wait-until-ready", "one", "two", "--json"}},
 	}
 
 	for _, test := range tests {
