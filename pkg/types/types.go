@@ -27,6 +27,7 @@ const (
 	InstanceStatus_Building     InstanceStatus = "BUILDING"
 	InstanceStatus_Restoring    InstanceStatus = "RESTORING"
 	InstanceStatus_Migrating    InstanceStatus = "MIGRATING"
+	InstanceStatus_Unreachable  InstanceStatus = "UNREACHABLE"
 )
 
 // InstanceListResponse is the API response for listing instances.

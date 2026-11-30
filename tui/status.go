@@ -516,7 +516,7 @@ func (m statusModel) formatStatus(status string, width int) string {
 		style = m.styles.restoring
 	case "MIGRATING":
 		style = m.styles.migrating
-	case "DELETING", "FAILED":
+	case "DELETING", "FAILED", "UNREACHABLE":
 		style = m.styles.deleting
 	case "PROVISIONING":
 		style = m.styles.provisioning
