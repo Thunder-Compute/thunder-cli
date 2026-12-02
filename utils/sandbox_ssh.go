@@ -45,6 +45,10 @@ const (
 	sandboxCommandDialLimit = 10 * time.Second
 )
 
+// ErrSandboxCommandInterrupted marks a command cancelled after it was sent, so
+// it may still be running in the sandbox.
+var ErrSandboxCommandInterrupted = errors.New("sandbox command interrupted")
+
 // SandboxCertificateIssuer signs an authorized_keys formatted public key and
 // returns the certificate line and when it expires.
 type SandboxCertificateIssuer func(ctx context.Context, publicKey string) (certificate string, expiresAt time.Time, err error)
@@ -199,7 +203,8 @@ func saveSandboxCredential(dir, certificateFile, metaFile string, key ed25519.Pr
 // user, streaming its output to stdout and stderr, and returns the command's
 // exit status. stdin, when not nil, is copied to the command until it ends.
 // Host keys are not checked or stored: sandbox addresses are reused by other
-// sandboxes. Cancelling ctx closes the connection and returns ctx's error.
+// sandboxes. Cancelling ctx closes the connection and returns ctx's error,
+// wrapped in ErrSandboxCommandInterrupted once the command has been sent.
 func RunSandboxCommand(ctx context.Context, address, user string, signer ssh.Signer, command string, stdin io.Reader, stdout, stderr io.Writer, pty bool) (int, error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -274,7 +279,7 @@ func RunSandboxCommand(ctx context.Context, address, user string, signer ssh.Sig
 
 	err = session.Run(command)
 	if ctx.Err() != nil {
-		return 0, ctx.Err()
+		return 0, fmt.Errorf("%w: %w", ErrSandboxCommandInterrupted, ctx.Err())
 	}
 	if err == nil {
 		return 0, nil

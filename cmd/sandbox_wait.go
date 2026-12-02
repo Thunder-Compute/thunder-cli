@@ -54,10 +54,11 @@ func runSandboxWait(cmd *cobra.Command, id string) error {
 	}
 	fmt.Fprintf(os.Stderr, "Waiting for sandbox %s to become ready...\n", id)
 	sandbox, err := client.WaitSandboxReady(ctx, id)
-	if ctx.Err() == context.DeadlineExceeded {
+	// A sandbox returned as the wait expires is still the answer.
+	if err != nil && ctx.Err() == context.DeadlineExceeded {
 		return clierr.Mark(fmt.Errorf("sandbox %s did not become ready within %d seconds; waiting does not terminate the sandbox", id, sandboxWaitTimeout))
 	}
-	if ctx.Err() != nil {
+	if err != nil && ctx.Err() != nil {
 		return ctx.Err()
 	}
 	if err != nil {

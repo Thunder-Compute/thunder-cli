@@ -3,6 +3,7 @@ package cmd
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -149,12 +150,13 @@ func runSandboxExec(id string, command []string) error {
 // reportSandboxExecFailure preserves partial output and uses a null exit code
 // because a lost connection or local timeout cannot establish a remote result.
 func reportSandboxExecFailure(ctx context.Context, err error, stdout, stderr string) error {
+	sent := errors.Is(err, utils.ErrSandboxCommandInterrupted)
 	err = sandboxExecError(ctx, err)
 	code := 1
 	if ctx.Err() == context.Canceled {
 		code = 130
 	}
-	if ctx.Err() != nil {
+	if sent {
 		err = clierr.Mark(fmt.Errorf("%w; the remote command may still be running; this CLI cannot reattach to it", err))
 	}
 	if JSONOutput {
@@ -166,7 +168,7 @@ func reportSandboxExecFailure(ctx context.Context, err error, stdout, stderr str
 		})
 		return &exitCodeError{code: code}
 	}
-	if ctx.Err() != nil {
+	if sent {
 		PrintError(err)
 		return &exitCodeError{code: code}
 	}
@@ -190,11 +192,18 @@ func sandboxRemoteCommand(sandbox api.Sandbox, command []string, pty bool) strin
 	return strings.Join(quoted, " ")
 }
 
-// sandboxExecError names the timeout when --timeout ran out; an interruption
-// stays context.Canceled so tnr exits with 130.
+// sandboxExecError names the timeout when --timeout ran out, and whether the
+// command had started by then. An interruption before that stays
+// context.Canceled so tnr exits with 130 and prints nothing.
 func sandboxExecError(ctx context.Context, err error) error {
-	if ctx.Err() == context.DeadlineExceeded {
+	sent := errors.Is(err, utils.ErrSandboxCommandInterrupted)
+	switch {
+	case ctx.Err() == context.DeadlineExceeded && sent:
 		return clierr.Mark(fmt.Errorf("the command did not finish within %d seconds", sandboxExecTimeout))
+	case ctx.Err() == context.DeadlineExceeded:
+		return clierr.Mark(fmt.Errorf("timed out after %d seconds before the command started", sandboxExecTimeout))
+	case ctx.Err() != nil && !sent:
+		return ctx.Err()
 	}
 	return err
 }
