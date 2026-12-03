@@ -1,3 +1,0 @@
-kind: Changed
-body: Show sandbox-backed instances that stopped unexpectedly as FAILED, and stop polling them.
-time: 2026-11-09T12:00:00.000000-08:00
