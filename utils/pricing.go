@@ -13,9 +13,11 @@ func publicGPUPricingKey(gpuType string, numGPUs int) string {
 
 // CalculateHourlyPrice computes the estimated hourly cost based on the configuration.
 // includedVCPUs is the minimum (included) vCPU count from specs (vcpuOptions[0]).
-func CalculateHourlyPrice(p *PricingData, gpuType string, numGPUs, vcpus, diskSizeGB, includedVCPUs int) float64 {
+// It reports false when no GPU rate is published for the configuration: the
+// sum would then leave the GPU out and understate the cost.
+func CalculateHourlyPrice(p *PricingData, gpuType string, numGPUs, vcpus, diskSizeGB, includedVCPUs int) (float64, bool) {
 	if p == nil || p.Rates == nil {
-		return 0
+		return 0, false
 	}
 
 	gpuCost := p.Rates[publicGPUPricingKey(gpuType, numGPUs)]
@@ -38,7 +40,16 @@ func CalculateHourlyPrice(p *PricingData, gpuType string, numGPUs, vcpus, diskSi
 		diskCost = float64(diskSizeGB-includedDiskGB) * p.Rates["disk_gb"]
 	}
 
-	return gpuCost + vcpuCost + diskCost
+	return gpuCost + vcpuCost + diskCost, gpuCost > 0
+}
+
+// FormatEstimate returns the display string for an estimate from
+// CalculateHourlyPrice: its price, or "unavailable" when it could not be priced.
+func FormatEstimate(hourlyPrice float64, priced bool) string {
+	if !priced {
+		return "unavailable"
+	}
+	return FormatPrice(hourlyPrice)
 }
 
 // FormatPrice returns a display string like "$1.38/hr".

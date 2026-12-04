@@ -5,6 +5,20 @@ change-fragment process was adopted remain available on the
 [GitHub releases page](https://github.com/Thunder-Compute/thunder-cli/releases).
 
 
+## v2.4.0 - 2026-12-03
+
+### Added
+- Add 'tnr sandbox' commands to create, list, wait-until-ready and terminate sandboxes, discover prepared images, inspect lifecycle logs and execute commands, with Python SDK resource defaults and workspace selection. Use exec --pty for an interactive shell. Listing prints once unless --watch is set and adapts to narrow terminals; exec timeout errors preserve captured output and explain that the command may still be running.
+- Show instances whose server is down or rebooting as UNREACHABLE.
+
+### Changed
+- Show sandbox-backed instances that stopped unexpectedly as FAILED, and stop polling them.
+
+### Fixed
+- Show the estimated cost as unavailable instead of $0.00/hr when a GPU configuration has no published price.
+
+**Full Changelog**: https://github.com/Thunder-Compute/thunder-cli/compare/v2.3.0...v2.4.0
+
 ## v2.3.0 - 2026-11-05
 
 ### Added

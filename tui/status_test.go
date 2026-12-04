@@ -8,12 +8,35 @@ import (
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/Thunder-Compute/thunder-cli/api"
 )
+
+func TestSandboxListFitsNarrowTerminalAndResizes(t *testing.T) {
+	InitCommonStyles(os.Stdout)
+	m := newSandboxListModel(nil, true, []api.Sandbox{{ID: "sbx-0123456789abcdef", Name: "qa", Status: "ready", Spec: api.SandboxResourceSpec{CPUCount: 4, MemoryGiB: 32, StorageGiB: 50}}})
+	for _, width := range []int{80, 40, 140, 80} {
+		model, _ := m.Update(tea.WindowSizeMsg{Width: width, Height: 40})
+		m = model.(sandboxListModel)
+		view := stripANSI(m.View())
+		for _, value := range []string{"sbx-0123456789abcdef", "RAM", "Expires", "32GiB", "50GiB"} {
+			assert.Contains(t, view, value)
+		}
+		for _, line := range strings.Split(view, "\n") {
+			assert.LessOrEqual(t, lipgloss.Width(line), width, line)
+		}
+	}
+	model, quit := m.Update(tea.WindowSizeMsg{Width: 80, Height: 5})
+	m = model.(sandboxListModel)
+	require.NotNil(t, quit)
+	assert.True(t, m.overflow)
+	assert.False(t, m.monitoring)
+	assert.Empty(t, m.View())
+}
 
 func TestStatusRefreshRetryDelayUsesRetryAfter(t *testing.T) {
 	InitCommonStyles(os.Stdout)
@@ -146,4 +169,14 @@ func TestStatusFinalSnapshotKeepsLatestStateWithoutLiveControls(t *testing.T) {
 
 func stripANSI(s string) string {
 	return ansi.Strip(s)
+}
+
+func TestStatusTablePreservesCompleteInstanceIDs(t *testing.T) {
+	InitCommonStyles(os.Stdout)
+	instances := []api.Instance{{ID: "100", UUID: "first"}, {ID: "12345", UUID: "second"}}
+	m := newStatusModel(nil, false, instances, false)
+	rows := strings.Split(stripANSI(m.renderTable()), "\n")
+	require.GreaterOrEqual(t, len(rows), 4)
+	assert.Equal(t, "100", strings.Fields(rows[2])[0])
+	assert.Equal(t, "12345", strings.Fields(rows[3])[0])
 }

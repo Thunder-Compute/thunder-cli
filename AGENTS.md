@@ -42,9 +42,20 @@ tnr connect <id>     # SSH into an instance
 tnr scp <src> <dst>  # Transfer files
 tnr delete <id>      # Delete an instance
 tnr port <id> <port> # Forward a port
+
+tnr sandbox create [flags]              # Defaults: 4 CPUs, 32 GiB memory, 50 GiB storage
+tnr sandbox wait-until-ready <sbx-id>                # Wait for readiness (default timeout 300 seconds)
+tnr sandbox list                        # Print once; --watch monitors
+tnr sandbox exec <sbx-id> -- <command>   # Run a command; exits with its code
+tnr sandbox exec --pty <sbx-id> -- sh    # Interactive shell
+tnr sandbox images                      # Discover prepared image IDs
+tnr sandbox logs <sbx-id>                # Lifecycle events, not command stdout/stderr
+tnr sandbox terminate <sbx-id> --yes     # Terminate a sandbox
 ```
 
-Instance IDs are integers. Add `--json` for scripted/non-interactive usage.
+Instance IDs are integers; sandbox IDs start with `sbx-`. Add `--json` for scripted/non-interactive usage.
+
+Sandbox creation, listing, image discovery and the termination picker accept `--workspace` with a name or ID, falling back to `TNR_WORKSPACE` and then main, as the Python SDK does. Commands given a sandbox ID use its stored workspace. `create --timeout` sets the lifetime; `wait-until-ready --timeout` bounds readiness waiting (SDK `wait_until_ready()`, not `wait()`); `exec --timeout` stops waiting for a command but may leave it running. Exec failures preserve captured JSON output with a null exit code when the remote outcome is unknown; CLI exec has no reattachment handle. `exec --pty` requires terminal stdin/stdout and rejects JSON; typed Ctrl+C is remote input. Images are prepared through the SDK; `images` lists their state and full IDs. `logs` shows lifecycle events, never process output.
 
 ## Release Notes
 

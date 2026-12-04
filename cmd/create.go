@@ -231,8 +231,8 @@ func runCreate(cmd *cobra.Command) error {
 			if pricing, pErr := client.FetchPricing(); pErr == nil {
 				pd := &utils.PricingData{Rates: pricing}
 				included := specs.IncludedVCPUs(createConfig.GPUType, createConfig.NumGPUs)
-				price := utils.CalculateHourlyPrice(pd, createConfig.GPUType, createConfig.NumGPUs, createConfig.VCPUs, createConfig.DiskSizeGB, included)
-				fmt.Fprintf(os.Stderr, "\nEstimated cost: %s\n", utils.FormatPrice(price))
+				estimate := utils.FormatEstimate(utils.CalculateHourlyPrice(pd, createConfig.GPUType, createConfig.NumGPUs, createConfig.VCPUs, createConfig.DiskSizeGB, included))
+				fmt.Fprintf(os.Stderr, "\nEstimated cost: %s\n", estimate)
 			}
 		}
 	} else {

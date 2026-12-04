@@ -99,7 +99,31 @@ tnr scp myfile.py 0:/home/ubuntu/
 tnr scp 0:/home/ubuntu/results.txt ./
 
 tnr delete 0        # Delete instance
+
+# Sandboxes (addressed by their sbx- ID)
+tnr sandbox create --gpu-type A6000     # Defaults: 4 CPUs, 32 GiB memory, 50 GiB storage
+tnr sandbox wait-until-ready sbx-0123456789abcdef   # Wait until ready before executing commands
+tnr sandbox list                       # Print active sandboxes once; --watch monitors
+tnr sandbox exec sbx-0123456789abcdef -- nvidia-smi
+tnr sandbox exec --pty sbx-0123456789abcdef -- sh
+tnr sandbox images                     # Find prepared container image IDs
+tnr sandbox logs sbx-0123456789abcdef   # Lifecycle events, not command output
+tnr sandbox terminate sbx-0123456789abcdef --yes
 ```
+
+Sandbox command names and defaults follow the Python SDK: `wait-until-ready` maps to `wait_until_ready()`, `terminate` to `terminate()`, and `exec --pty` to `exec(pty=True)`. `create --timeout` sets the sandbox lifetime; readiness and exec timeouts only bound local waiting. CLI exec streams output over SSH; use SDK `Process` handles for durable execution and recovery after a disconnection. `sandbox logs` shows lifecycle events rather than saved command output. `sandbox list --watch` adapts to terminal width, keeping IDs, resources and expiry visible.
+
+To prepare a container image, resolve it with the Python SDK using the same login and workspace as the CLI, then use the printed ID with `tnr sandbox create --image-id <id>`:
+
+```python
+from thunder_sandbox import Client, Image
+
+with Client.from_cli() as thunder:
+    image = thunder.resolve_image(Image.from_registry("python:3.12-slim"))
+    print(image.id)
+```
+
+`tnr sandbox images --workspace research` lists prepared images and their states. Use a `READY` container image; `BUILDING` images need more time and `FAILED` images include the failure reason. The SDK also supports `Image.from_dockerfile()` for custom builds.
 
 `tnr login` opens a browser and returns to a loopback callback on
 `127.0.0.1`. On a headless or remote machine where that callback cannot be

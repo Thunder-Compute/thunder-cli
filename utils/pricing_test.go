@@ -176,7 +176,7 @@ func TestCalculateHourlyPrice(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := CalculateHourlyPrice(tt.pricing, tt.gpuType, tt.numGPUs, tt.vcpus, tt.diskSizeGB, tt.includedVCPU)
+			got, _ := CalculateHourlyPrice(tt.pricing, tt.gpuType, tt.numGPUs, tt.vcpus, tt.diskSizeGB, tt.includedVCPU)
 			assert.InDelta(t, tt.expected, got, 0.001)
 		})
 	}

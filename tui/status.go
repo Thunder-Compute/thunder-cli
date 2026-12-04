@@ -120,7 +120,7 @@ func (m statusModel) Init() tea.Cmd {
 func hasTransitionalInstance(instances []api.Instance) bool {
 	for _, inst := range instances {
 		switch inst.Status {
-		case "RUNNING", "STOPPED":
+		case "RUNNING", "STOPPED", "FAILED":
 		default:
 			return true
 		}
@@ -200,6 +200,13 @@ func fetchInstancesCmd(client *api.Client) tea.Cmd {
 }
 
 func (m statusModel) statusRefreshRetryDelay(err error) (time.Duration, bool) {
+	return refreshRetryDelay(err, m.nextStatusPollDelay())
+}
+
+// refreshRetryDelay reports how long a monitor waits before refreshing again
+// after err, given the delay its next poll would have had. It reports false
+// for an error that retrying cannot fix.
+func refreshRetryDelay(err error, pollDelay time.Duration) (time.Duration, bool) {
 	var apiErr *api.APIError
 	if errors.As(err, &apiErr) {
 		switch {
@@ -209,14 +216,14 @@ func (m statusModel) statusRefreshRetryDelay(err error) (time.Duration, bool) {
 			}
 			return 60 * time.Second, true
 		case apiErr.StatusCode >= 500:
-			return m.nextStatusPollDelay(), true
+			return pollDelay, true
 		default:
 			return 0, false
 		}
 	}
 
 	if errors.Is(err, api.ErrTransport) {
-		return m.nextStatusPollDelay(), true
+		return pollDelay, true
 	}
 
 	return 0, false
@@ -243,13 +250,15 @@ func formatDuration(delay time.Duration) string {
 	return fmt.Sprintf("%dm %02ds", minutes, remainingSeconds)
 }
 
-func statusRefreshErrorMessage(err error, retryAt time.Time) string {
+// statusRefreshErrorMessage explains a failed refresh of the listed resources
+// ("instances" or "sandboxes") that will be retried at retryAt.
+func statusRefreshErrorMessage(resources string, err error, retryAt time.Time) string {
 	delay := time.Until(retryAt)
 	var apiErr *api.APIError
 	if errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusTooManyRequests {
 		return fmt.Sprintf("Refresh rate-limited. Retrying in %s.", formatDuration(delay))
 	}
-	return fmt.Sprintf("Failed to refresh instances. Retrying in %s.", formatDuration(delay))
+	return fmt.Sprintf("Failed to refresh %s. Retrying in %s.", resources, formatDuration(delay))
 }
 
 func (m statusModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -382,7 +391,7 @@ func (m statusModel) View() string {
 	}
 
 	if m.refreshErr != nil && !m.nextRetryAt.IsZero() {
-		b.WriteString(warningStyleTUI.Render(statusRefreshErrorMessage(m.refreshErr, m.nextRetryAt)))
+		b.WriteString(warningStyleTUI.Render(statusRefreshErrorMessage("instances", m.refreshErr, m.nextRetryAt)))
 		b.WriteString("\n")
 	}
 
@@ -437,35 +446,6 @@ func (m statusModel) renderTable() string {
 		return warningStyleTUI.Render("⚠ No instances found. Use 'tnr create' to create a Thunder Compute instance.")
 	}
 
-	colWidths := map[string]int{
-		"ID":       4,
-		"UUID":     15,
-		"Status":   14,
-		"Address":  18,
-		"Disk":     8,
-		"GPU":      14,
-		"vCPUs":    8,
-		"RAM":      8,
-		"Template": 18,
-	}
-
-	var b strings.Builder
-
-	headers := []string{"ID", "UUID", "Status", "Address", "Disk", "GPU", "vCPUs", "RAM", "Template"}
-	headerRow := make([]string, len(headers))
-	for i, h := range headers {
-		headerRow[i] = m.styles.header.Width(colWidths[h]).Render(h)
-	}
-	b.WriteString(strings.Join(headerRow, ""))
-	b.WriteString("\n")
-
-	separatorRow := make([]string, len(headers))
-	for i, h := range headers {
-		separatorRow[i] = strings.Repeat("─", colWidths[h]+2)
-	}
-	b.WriteString(strings.Join(separatorRow, ""))
-	b.WriteString("\n")
-
 	instances := m.instances
 	if len(instances) > 1 {
 		sortedInstances := make([]api.Instance, len(instances))
@@ -476,32 +456,68 @@ func (m statusModel) renderTable() string {
 		instances = sortedInstances
 	}
 
-	for _, instance := range instances {
-		id := truncate(instance.ID, colWidths["ID"])
-		uuid := truncate(instance.UUID, colWidths["UUID"])
-		status := m.formatStatus(instance.Status, colWidths["Status"])
-		address := truncate(instance.GetIP(), colWidths["Address"])
-		disk := truncate(fmt.Sprintf("%dGB", instance.Storage), colWidths["Disk"])
-		gpu := truncate(fmt.Sprintf("%sx%s", instance.NumGPUs, utils.FormatGPUType(instance.GPUType)), colWidths["GPU"])
-		vcpus := truncate(instance.CPUCores, colWidths["vCPUs"])
-		ram := truncate(fmt.Sprintf("%sGB", instance.Memory), colWidths["RAM"])
-		template := truncate(utils.Capitalize(instance.Template), colWidths["Template"])
-
-		row := []string{
-			m.styles.cell.Width(colWidths["ID"]).Render(id),
-			m.styles.cell.Width(colWidths["UUID"]).Render(uuid),
-			m.styles.cell.Width(colWidths["Status"]).Render(status),
-			m.styles.cell.Width(colWidths["Address"]).Render(address),
-			m.styles.cell.Width(colWidths["Disk"]).Render(disk),
-			m.styles.cell.Width(colWidths["GPU"]).Render(gpu),
-			m.styles.cell.Width(colWidths["vCPUs"]).Render(vcpus),
-			m.styles.cell.Width(colWidths["RAM"]).Render(ram),
-			m.styles.cell.Width(colWidths["Template"]).Render(template),
+	idWidth := 4
+	rows := make([][]string, len(instances))
+	for i, instance := range instances {
+		idWidth = max(idWidth, lipgloss.Width(instance.ID)+m.styles.cell.GetHorizontalFrameSize())
+		rows[i] = []string{
+			instance.ID,
+			instance.UUID,
+			instance.Status,
+			instance.GetIP(),
+			fmt.Sprintf("%dGB", instance.Storage),
+			fmt.Sprintf("%sx%s", instance.NumGPUs, utils.FormatGPUType(instance.GPUType)),
+			instance.CPUCores,
+			fmt.Sprintf("%sGB", instance.Memory),
+			utils.Capitalize(instance.Template),
 		}
-		b.WriteString(strings.Join(row, ""))
+	}
+	return m.styles.table([]tableColumn{
+		{title: "ID", width: idWidth},
+		{title: "UUID", width: 15},
+		{title: "Status", width: 14, render: m.formatStatus},
+		{title: "Address", width: 18},
+		{title: "Disk", width: 8},
+		{title: "GPU", width: 14},
+		{title: "vCPUs", width: 8},
+		{title: "RAM", width: 8},
+		{title: "Template", width: 18},
+	}, rows)
+}
+
+// tableColumn is one column of a status table. width includes the cell
+// padding. render, when set, formats a cell's value to the width left inside
+// the padding, in place of plain truncation.
+type tableColumn struct {
+	title  string
+	width  int
+	render func(value string, width int) string
+}
+
+// table lays out the header, a rule and one line per row, each row holding
+// one value per column.
+func (s statusStyles) table(columns []tableColumn, rows [][]string) string {
+	var b strings.Builder
+	for _, column := range columns {
+		b.WriteString(s.header.Width(column.width).Render(column.title))
+	}
+	b.WriteString("\n")
+	for _, column := range columns {
+		b.WriteString(strings.Repeat("─", column.width+2))
+	}
+	b.WriteString("\n")
+	for _, row := range rows {
+		for i, column := range columns {
+			render := column.render
+			if render == nil {
+				render = truncate
+			}
+			// A value wider than the space inside the padding would wrap onto
+			// a second line.
+			b.WriteString(s.cell.Width(column.width).Render(render(row[i], column.width-s.cell.GetHorizontalFrameSize())))
+		}
 		b.WriteString("\n")
 	}
-
 	return b.String()
 }
 
@@ -516,7 +532,7 @@ func (m statusModel) formatStatus(status string, width int) string {
 		style = m.styles.restoring
 	case "MIGRATING":
 		style = m.styles.migrating
-	case "DELETING":
+	case "DELETING", "FAILED", "UNREACHABLE":
 		style = m.styles.deleting
 	case "PROVISIONING":
 		style = m.styles.provisioning
